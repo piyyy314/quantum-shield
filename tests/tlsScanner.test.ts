@@ -43,6 +43,12 @@ describe('TLS Scanner Validation, SSRF Guard & NIST Posture Scoring', () => {
         '100.64.0.1',
         '0.0.0.0',
         '224.0.0.1',
+        '192.0.2.10',
+        '198.18.0.1',
+        '198.51.100.20',
+        '203.0.113.10',
+        '240.0.0.1',
+        '255.255.255.255',
       ];
       for (const ip of blockedIpv4) {
         expect(isPrivateOrReservedIp(ip)).toBe(true);
@@ -59,6 +65,11 @@ describe('TLS Scanner Validation, SSRF Guard & NIST Posture Scoring', () => {
         '::ffff:127.0.0.1',
         '::ffff:169.254.169.254',
         '::ffff:10.1.2.3',
+        '2001:db8::1',
+        '2001:2::1',
+        '2002:c000:0201::',
+        '3fff::1',
+        '64:ff9b::808:808',
       ];
       for (const ip of blockedIpv6) {
         expect(isPrivateOrReservedIp(ip)).toBe(true);
@@ -70,6 +81,7 @@ describe('TLS Scanner Validation, SSRF Guard & NIST Posture Scoring', () => {
       expect(isPrivateOrReservedIp('8.8.8.8')).toBe(false);
       expect(isPrivateOrReservedIp('172.32.0.1')).toBe(false);
       expect(isPrivateOrReservedIp('2606:4700:4700::1111')).toBe(false);
+      expect(isPrivateOrReservedIp('2001:4860:4860::8888')).toBe(false);
     });
   });
 

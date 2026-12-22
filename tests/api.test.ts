@@ -21,6 +21,23 @@ describe('QuantumShield Express API Integration Tests', () => {
     expect(components).toContain('@noble/post-quantum');
   });
 
+  it('does not claim PQC compliance from a dependency declaration or OpenSSL version alone', async () => {
+    const res = await request(app).get('/api/inventory');
+    expect(res.status).toBe(200);
+
+    const declaredPqc = res.body.assets.filter((asset: { id: string }) =>
+      asset.id === 'declared-pqc-kem' || asset.id === 'declared-pqc-signatures'
+    );
+    expect(declaredPqc.length).toBe(2);
+    expect(declaredPqc.every((asset: { quantumRisk: string; notes: string }) =>
+      asset.quantumRisk !== 'COMPLIANT' && asset.notes.includes('Manifest declaration only')
+    )).toBe(true);
+
+    const openssl = res.body.assets.find((asset: { id: string }) => asset.id === 'runtime-openssl-tls');
+    expect(openssl.quantumRisk).toBe('HIGH');
+    expect(openssl.notes).toContain('version alone does not prove');
+  });
+
   it('POST /api/inventory registers and deletes a custom cryptographic asset', async () => {
     const createRes = await request(app).post('/api/inventory').send({
       name: 'API Auth Signing Key',

@@ -25,29 +25,97 @@ const execFileAsync = promisify(execFile);
 
 const HOSTNAME_REGEX = /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/;
 
+const IPV4_NON_GLOBAL_CIDRS = [
+  '0.0.0.0/8',
+  '10.0.0.0/8',
+  '100.64.0.0/10',
+  '127.0.0.0/8',
+  '169.254.0.0/16',
+  '172.16.0.0/12',
+  '192.0.0.0/24',
+  '192.0.2.0/24',
+  '192.88.99.0/24',
+  '192.168.0.0/16',
+  '198.18.0.0/15',
+  '198.51.100.0/24',
+  '203.0.113.0/24',
+  '224.0.0.0/4',
+  '240.0.0.0/4',
+] as const;
+
+const IPV6_NON_GLOBAL_CIDRS = [
+  ['2001::', 23],
+  ['2001:db8::', 32],
+  ['2001:2::', 48],
+  ['2001:10::', 28],
+  ['2001:20::', 28],
+  ['2002::', 16],
+  ['3fff::', 20],
+] as const;
+
+function ipv4ToNumber(ip: string): number | null {
+  if (!net.isIPv4(ip)) return null;
+  return ip.split('.').reduce((value, octet) => ((value << 8) | Number(octet)) >>> 0, 0);
+}
+
+function ipv4InCidr(ip: string, cidr: string): boolean {
+  const [network, prefixText] = cidr.split('/');
+  const addressNumber = ipv4ToNumber(ip);
+  const networkNumber = ipv4ToNumber(network);
+  const prefix = Number(prefixText);
+  if (addressNumber === null || networkNumber === null || !Number.isInteger(prefix)) return false;
+  const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+  return ((addressNumber & mask) >>> 0) === ((networkNumber & mask) >>> 0);
+}
+
+function ipv6ToBigInt(ip: string): bigint | null {
+  if (!net.isIPv6(ip) || ip.includes('%')) return null;
+  let address = ip.toLowerCase();
+
+  if (address.includes('.')) {
+    const lastColon = address.lastIndexOf(':');
+    const ipv4Part = address.slice(lastColon + 1);
+    const ipv4Number = ipv4ToNumber(ipv4Part);
+    if (ipv4Number === null) return null;
+    const high = ((ipv4Number >>> 16) & 0xffff).toString(16);
+    const low = (ipv4Number & 0xffff).toString(16);
+    address = address.slice(0, lastColon + 1) + high + ':' + low;
+  }
+
+  const halves = address.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const zeroCount = 8 - left.length - right.length;
+  if ((halves.length === 1 && zeroCount !== 0) || (halves.length === 2 && zeroCount < 1)) return null;
+  const groups = [...left, ...Array(Math.max(0, zeroCount)).fill('0'), ...right];
+  if (groups.length !== 8 || groups.some((group) => !/^[0-9a-f]{1,4}$/.test(group))) return null;
+
+  return groups.reduce((value, group) => (value << 16n) | BigInt(parseInt(group, 16)), 0n);
+}
+
+function ipv6InCidr(ip: string, network: string, prefix: number): boolean {
+  const address = ipv6ToBigInt(ip);
+  const base = ipv6ToBigInt(network);
+  if (address === null || base === null || prefix < 0 || prefix > 128) return false;
+  const shift = BigInt(128 - prefix);
+  return (address >> shift) === (base >> shift);
+}
+
 export function isPrivateOrReservedIp(ip: string): boolean {
   if (net.isIPv4(ip)) {
-    const parts = ip.split('.').map(Number);
-    const [a, b] = parts;
-    if (a === 10) return true;
-    if (a === 127) return true;
-    if (a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    if (a >= 224) return true;
-    return false;
+    return IPV4_NON_GLOBAL_CIDRS.some((cidr) => ipv4InCidr(ip, cidr));
   }
 
   if (net.isIPv6(ip)) {
-    const lower = ip.toLowerCase();
-    if (lower === '::1' || lower === '::') return true;
-    if (lower.startsWith('fe80:') || lower.startsWith('fc') || lower.startsWith('fd')) return true;
-    if (lower.startsWith('::ffff:')) {
-      return isPrivateOrReservedIp(lower.slice(7));
-    }
-    return false;
+    const address = ipv6ToBigInt(ip);
+    if (address === null) return true;
+
+    // Only globally allocated unicast space (2000::/3) is eligible for probing.
+    if ((address >> 125n) !== 1n) return true;
+    return IPV6_NON_GLOBAL_CIDRS.some(([network, prefix]) =>
+      ipv6InCidr(ip, network, prefix)
+    );
   }
 
   return true;
@@ -72,7 +140,7 @@ export function validateScanTarget(host: unknown, port: unknown): { host: string
 
 function getRuntimeEnvironmentInfo(): RuntimeEnvironmentInfo {
   const ciphers = crypto.getCiphers();
-  const tls13Supported = tls.DEFAULT_MAX_VERSION === 'TLSv1.3' || tls.getCiphers().some((c) => c.includes('aes_256_gcm'));
+  const tls13Supported = tls.DEFAULT_MAX_VERSION === 'TLSv1.3';
   const fipsMode = typeof crypto.getFips === 'function' ? crypto.getFips() === 1 : false;
 
   return {
@@ -285,35 +353,32 @@ export async function performLiveTlsScan(host: string, port: number): Promise<TL
   };
 }
 
-async function collectWorkspaceFiles(dir: string, rootDir: string, acc: string[] = []): Promise<string[]> {
+export async function collectWorkspaceFiles(dir: string, rootDir: string, acc: string[] = []): Promise<string[]> {
+  let entries;
   try {
-    const entries = await fs.readdir(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      if (
-        entry.name === 'node_modules' ||
-        entry.name === 'dist' ||
-        entry.name === '.git' ||
-        entry.name === 'tests'
-      ) {
-        continue;
-      }
-      const fullPath = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        const relDir = path.relative(rootDir, fullPath).replace(/\\/g, '/');
-        if (relDir === 'src/data' || relDir === 'src/engine' || relDir === 'src/components') {
-          continue;
-        }
-        await collectWorkspaceFiles(fullPath, rootDir, acc);
-      } else if (/\.(ts|tsx|js|jsx|json|env\.example)$/i.test(entry.name)) {
-        const rel = path.relative(rootDir, fullPath).replace(/\\/g, '/');
-        if (rel !== 'package-lock.json') {
-          acc.push(fullPath);
-        }
-      }
-    }
-  } catch {
-    // Ignore unreadable directories
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error('Workspace scan incomplete: cannot read directory ' + (path.relative(rootDir, dir) || '.') + ': ' + detail);
   }
+
+  for (const entry of entries) {
+    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === '.git') {
+      continue;
+    }
+
+    const fullPath = path.join(dir, entry.name);
+    // Never follow symbolic links outside the selected workspace tree.
+    if (entry.isSymbolicLink()) {
+      continue;
+    }
+    if (entry.isDirectory()) {
+      await collectWorkspaceFiles(fullPath, rootDir, acc);
+    } else if (entry.isFile() && /\.(ts|tsx|js|jsx|json|env\.example)$/i.test(entry.name)) {
+      acc.push(fullPath);
+    }
+  }
+
   return acc;
 }
 
@@ -337,62 +402,55 @@ async function buildLiveWorkspaceInventory(rootDir: string): Promise<{
     cbomEntries = [];
   }
 
-  // 2. Register real active runtime primitives discovered in this Node.js + @noble/post-quantum environment
-  const hasNoblePqc = cbomEntries.some((c) => c.component === '@noble/post-quantum');
+  // 2. A manifest entry proves declaration only, not active runtime use or validation.
+  const hasNoblePqc = cbomEntries.some((entry) => entry.component === '@noble/post-quantum');
   if (hasNoblePqc) {
     assets.push({
-      id: 'runtime-pqc-kem',
-      name: 'Post-Quantum Key Encapsulation Engine (@noble/post-quantum)',
-      system: 'Application Cryptographic Engine',
-      algorithm: 'ML-KEM-768 / ML-KEM-1024 + X25519 Hybrid',
-      keySize: 768,
+      id: 'declared-pqc-kem',
+      name: 'Declared PQC KEM Dependency (@noble/post-quantum)',
+      system: 'Workspace dependency manifest',
+      algorithm: 'ML-KEM / hybrid APIs (runtime invocation unverified)',
+      keySize: 0,
       primitiveType: 'PQC Native',
-      quantumRisk: 'COMPLIANT',
-      shelfLifeYears: 20,
+      quantumRisk: 'HIGH',
+      shelfLifeYears: 0,
       migrationTimeMonths: 0,
-      recommendedPQC: 'NIST FIPS 203 (Active)',
-      notes: 'Live pure-TypeScript FIPS 203 ML-KEM and X25519+ML-KEM-768 hybrid implementation backed by Web Crypto CSPRNG.',
+      recommendedPQC: 'Verify resolved version, reachable runtime use, test vectors, and implementation assurance',
+      notes: 'Manifest declaration only. This scan does not prove the dependency is installed, imported, invoked, configured, interoperable, or FIPS validated.',
       source: 'workspace',
       discoveredAt: now,
     });
 
     assets.push({
-      id: 'runtime-pqc-dsa',
-      name: 'Post-Quantum Signature Engine (@noble/post-quantum)',
-      system: 'Application Cryptographic Engine',
-      algorithm: 'ML-DSA-65 / ML-DSA-87 / SLH-DSA',
-      keySize: 1952,
+      id: 'declared-pqc-signatures',
+      name: 'Declared PQC Signature Dependency (@noble/post-quantum)',
+      system: 'Workspace dependency manifest',
+      algorithm: 'ML-DSA / SLH-DSA APIs (runtime invocation unverified)',
+      keySize: 0,
       primitiveType: 'PQC Native',
-      quantumRisk: 'COMPLIANT',
-      shelfLifeYears: 20,
+      quantumRisk: 'HIGH',
+      shelfLifeYears: 0,
       migrationTimeMonths: 0,
-      recommendedPQC: 'NIST FIPS 204 & 205 (Active)',
-      notes: 'Live FIPS 204 (ML-DSA) and FIPS 205 (SLH-DSA) signing and verification primitives.',
+      recommendedPQC: 'Verify resolved version, reachable runtime use, test vectors, and implementation assurance',
+      notes: 'Manifest declaration only. This scan does not prove the dependency is installed, imported, invoked, configured, interoperable, or FIPS validated.',
       source: 'workspace',
       discoveredAt: now,
     });
   }
 
-  // 3. Real OpenSSL / Node.js runtime cryptographic engine inspection
-  const opensslMajMin = runtime.opensslVersion.split('.').slice(0, 2).join('.');
-  const opensslMajor = Number(runtime.opensslVersion.split('.')[0]) || 3;
-  const opensslMinor = Number(runtime.opensslVersion.split('.')[1]) || 0;
-  const opensslSupportsNativeMlKem = opensslMajor > 3 || (opensslMajor === 3 && opensslMinor >= 5);
-
+  // 3. OpenSSL version strings do not prove provider availability or a negotiated PQC group.
   assets.push({
     id: 'runtime-openssl-tls',
-    name: `Host TLS Transport Stack (OpenSSL ${runtime.opensslVersion})`,
-    system: `Node.js ${runtime.nodeVersion} (${runtime.platform})`,
-    algorithm: opensslSupportsNativeMlKem ? 'TLS 1.3 + X25519MLKEM768' : 'TLS 1.3 (X25519 / ECDHE-P256)',
-    keySize: 256,
-    primitiveType: opensslSupportsNativeMlKem ? 'PQC Hybrid' : 'Asymmetric',
-    quantumRisk: opensslSupportsNativeMlKem ? 'COMPLIANT' : 'HIGH',
-    shelfLifeYears: 5,
-    migrationTimeMonths: opensslSupportsNativeMlKem ? 0 : 6,
-    recommendedPQC: 'OpenSSL 3.5+ ML-KEM Provider or Reverse Proxy Hybrid TLS',
-    notes: opensslSupportsNativeMlKem
-      ? `OpenSSL ${opensslMajMin} natively supports FIPS 203 ML-KEM hybrid groups.`
-      : `Detected OpenSSL ${runtime.opensslVersion} (${runtime.cipherCount} ciphers). Classical ECDHE/X25519 TLS handshakes require OpenSSL 3.5+ or an edge PQC TLS terminator.`,
+    name: 'Host TLS Transport Stack (OpenSSL ' + runtime.opensslVersion + ')',
+    system: 'Node.js ' + runtime.nodeVersion + ' (' + runtime.platform + ')',
+    algorithm: 'TLS capabilities pending provider and live-handshake verification',
+    keySize: 0,
+    primitiveType: 'Asymmetric',
+    quantumRisk: 'HIGH',
+    shelfLifeYears: 0,
+    migrationTimeMonths: 0,
+    recommendedPQC: 'Verify provider capability and negotiated X25519MLKEM768 group against a controlled endpoint',
+    notes: 'OpenSSL version alone does not prove ML-KEM provider availability, Node.js linkage, enabled groups, or successful hybrid negotiation. No PQC capability is inferred here.',
     source: 'runtime',
     discoveredAt: now,
   });
@@ -422,8 +480,9 @@ async function buildLiveWorkspaceInventory(rootDir: string): Promise<{
       const rel = path.relative(rootDir, filePath).replace(/\\/g, '/');
       const found = scanPolicyContent(content, rel);
       workspaceFindings.push(...found);
-    } catch {
-      // Skip binary/unreadable
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new Error(`Workspace scan incomplete: cannot read ${path.relative(rootDir, filePath)}: ${detail}`);
     }
   }
 
