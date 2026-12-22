@@ -285,7 +285,7 @@ export async function performLiveTlsScan(host: string, port: number): Promise<TL
   };
 }
 
-async function collectWorkspaceFiles(dir: string, rootDir: string, acc: string[] = []): Promise<string[]> {
+export async function collectWorkspaceFiles(dir: string, rootDir: string, acc: string[] = []): Promise<string[]> {
   let entries;
   try {
     entries = await fs.readdir(dir, { withFileTypes: true });
