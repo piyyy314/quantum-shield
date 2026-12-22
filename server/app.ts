@@ -72,7 +72,7 @@ export function validateScanTarget(host: unknown, port: unknown): { host: string
 
 function getRuntimeEnvironmentInfo(): RuntimeEnvironmentInfo {
   const ciphers = crypto.getCiphers();
-  const tls13Supported = tls.DEFAULT_MAX_VERSION === 'TLSv1.3' || tls.getCiphers().some((c) => c.includes('aes_256_gcm'));
+  const tls13Supported = tls.DEFAULT_MAX_VERSION === 'TLSv1.3';
   const fipsMode = typeof crypto.getFips === 'function' ? crypto.getFips() === 1 : false;
 
   return {
@@ -422,8 +422,9 @@ async function buildLiveWorkspaceInventory(rootDir: string): Promise<{
       const rel = path.relative(rootDir, filePath).replace(/\\/g, '/');
       const found = scanPolicyContent(content, rel);
       workspaceFindings.push(...found);
-    } catch {
-      // Skip binary/unreadable
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new Error(`Workspace scan incomplete: cannot read ${path.relative(rootDir, filePath)}: ${detail}`);
     }
   }
 
