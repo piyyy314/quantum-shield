@@ -286,34 +286,31 @@ export async function performLiveTlsScan(host: string, port: number): Promise<TL
 }
 
 async function collectWorkspaceFiles(dir: string, rootDir: string, acc: string[] = []): Promise<string[]> {
+  let entries;
   try {
-    const entries = await fs.readdir(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      if (
-        entry.name === 'node_modules' ||
-        entry.name === 'dist' ||
-        entry.name === '.git' ||
-        entry.name === 'tests'
-      ) {
-        continue;
-      }
-      const fullPath = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        const relDir = path.relative(rootDir, fullPath).replace(/\\/g, '/');
-        if (relDir === 'src/data' || relDir === 'src/engine' || relDir === 'src/components') {
-          continue;
-        }
-        await collectWorkspaceFiles(fullPath, rootDir, acc);
-      } else if (/\.(ts|tsx|js|jsx|json|env\.example)$/i.test(entry.name)) {
-        const rel = path.relative(rootDir, fullPath).replace(/\\/g, '/');
-        if (rel !== 'package-lock.json') {
-          acc.push(fullPath);
-        }
-      }
-    }
-  } catch {
-    // Ignore unreadable directories
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(`Workspace scan incomplete: cannot read directory ${path.relative(rootDir, dir) || '.'}: ${detail}`);
   }
+
+  for (const entry of entries) {
+    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === '.git') {
+      continue;
+    }
+
+    const fullPath = path.join(dir, entry.name);
+    // Never follow symbolic links outside the selected workspace tree.
+    if (entry.isSymbolicLink()) {
+      continue;
+    }
+    if (entry.isDirectory()) {
+      await collectWorkspaceFiles(fullPath, rootDir, acc);
+    } else if (entry.isFile() && /\\.(ts|tsx|js|jsx|json|env\\.example)$/i.test(entry.name)) {
+      acc.push(fullPath);
+    }
+  }
+
   return acc;
 }
 
