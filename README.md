@@ -69,8 +69,8 @@ Organizations migrating toward **NIST FIPS 203 (ML-KEM)**, **NIST FIPS 204 (ML-D
 
 ### 4.2 Installation & Environment Configuration
 ```bash
-git clone https://github.com/your-org/quantumshield-suite.git
-cd quantumshield-suite
+git clone https://github.com/piyyy314/quantum-shield.git
+cd quantum-shield
 npm install
 cp .env.example .env
 ```
