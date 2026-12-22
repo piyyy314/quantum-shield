@@ -1,8 +1,20 @@
-# QuantumShield Suite
+<div align="center">
 
-**Document Classification:** Public / Open-Source Release (`Apache-2.0`)  
-**Software Version:** `1.0.0`  
-**Applicable Standards:** NIST FIPS 203, NIST FIPS 204, NIST FIPS 205, NIST IR 8547, NIST SP 800-131A Rev. 2, NSA CNSA 2.0, White House NSM-10, OMB Memorandum M-23-02, OWASP CycloneDX 1.5
+# ⟐ QUANTUMSHIELD // CRYPTOGRAPHIC ASSURANCE WORKBENCH
+
+**PQC GOVERNANCE · CRYPTO INVENTORY · TLS/X.509 VALIDATION**
+
+[![CI](https://github.com/piyyy314/quantum-shield/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/piyyy314/quantum-shield/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-3b82f6.svg?style=for-the-badge)](LICENSE)
+[![Node.js 22](https://img.shields.io/badge/Node.js-22-339933.svg?style=for-the-badge&logo=nodedotjs)](https://nodejs.org/)
+[![React 19](https://img.shields.io/badge/React-19-61dafb.svg?style=for-the-badge&logo=react)](https://react.dev/)
+[![TypeScript 5.8](https://img.shields.io/badge/TypeScript-5.8-3178c6.svg?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
+
+*A cryptographic governance and validation toolkit for PQC inventory, TLS/X.509 assessment, and reproducible security checks.*
+
+**Assurance boundary:** algorithm names and NIST standards references do not imply FIPS validation, certified hardware, or regulatory compliance. Validate cryptographic implementations and deployment evidence independently.
+
+</div>
 
 ---
 
