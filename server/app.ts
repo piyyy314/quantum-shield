@@ -334,62 +334,55 @@ async function buildLiveWorkspaceInventory(rootDir: string): Promise<{
     cbomEntries = [];
   }
 
-  // 2. Register real active runtime primitives discovered in this Node.js + @noble/post-quantum environment
-  const hasNoblePqc = cbomEntries.some((c) => c.component === '@noble/post-quantum');
+  // 2. A manifest entry proves declaration only, not active runtime use or validation.
+  const hasNoblePqc = cbomEntries.some((entry) => entry.component === '@noble/post-quantum');
   if (hasNoblePqc) {
     assets.push({
-      id: 'runtime-pqc-kem',
-      name: 'Post-Quantum Key Encapsulation Engine (@noble/post-quantum)',
-      system: 'Application Cryptographic Engine',
-      algorithm: 'ML-KEM-768 / ML-KEM-1024 + X25519 Hybrid',
-      keySize: 768,
+      id: 'declared-pqc-kem',
+      name: 'Declared PQC KEM Dependency (@noble/post-quantum)',
+      system: 'Workspace dependency manifest',
+      algorithm: 'ML-KEM / hybrid APIs (runtime invocation unverified)',
+      keySize: 0,
       primitiveType: 'PQC Native',
-      quantumRisk: 'COMPLIANT',
-      shelfLifeYears: 20,
+      quantumRisk: 'HIGH',
+      shelfLifeYears: 0,
       migrationTimeMonths: 0,
-      recommendedPQC: 'NIST FIPS 203 (Active)',
-      notes: 'Live pure-TypeScript FIPS 203 ML-KEM and X25519+ML-KEM-768 hybrid implementation backed by Web Crypto CSPRNG.',
+      recommendedPQC: 'Verify resolved version, reachable runtime use, test vectors, and implementation assurance',
+      notes: 'Manifest declaration only. This scan does not prove the dependency is installed, imported, invoked, configured, interoperable, or FIPS validated.',
       source: 'workspace',
       discoveredAt: now,
     });
 
     assets.push({
-      id: 'runtime-pqc-dsa',
-      name: 'Post-Quantum Signature Engine (@noble/post-quantum)',
-      system: 'Application Cryptographic Engine',
-      algorithm: 'ML-DSA-65 / ML-DSA-87 / SLH-DSA',
-      keySize: 1952,
+      id: 'declared-pqc-signatures',
+      name: 'Declared PQC Signature Dependency (@noble/post-quantum)',
+      system: 'Workspace dependency manifest',
+      algorithm: 'ML-DSA / SLH-DSA APIs (runtime invocation unverified)',
+      keySize: 0,
       primitiveType: 'PQC Native',
-      quantumRisk: 'COMPLIANT',
-      shelfLifeYears: 20,
+      quantumRisk: 'HIGH',
+      shelfLifeYears: 0,
       migrationTimeMonths: 0,
-      recommendedPQC: 'NIST FIPS 204 & 205 (Active)',
-      notes: 'Live FIPS 204 (ML-DSA) and FIPS 205 (SLH-DSA) signing and verification primitives.',
+      recommendedPQC: 'Verify resolved version, reachable runtime use, test vectors, and implementation assurance',
+      notes: 'Manifest declaration only. This scan does not prove the dependency is installed, imported, invoked, configured, interoperable, or FIPS validated.',
       source: 'workspace',
       discoveredAt: now,
     });
   }
 
-  // 3. Real OpenSSL / Node.js runtime cryptographic engine inspection
-  const opensslMajMin = runtime.opensslVersion.split('.').slice(0, 2).join('.');
-  const opensslMajor = Number(runtime.opensslVersion.split('.')[0]) || 3;
-  const opensslMinor = Number(runtime.opensslVersion.split('.')[1]) || 0;
-  const opensslSupportsNativeMlKem = opensslMajor > 3 || (opensslMajor === 3 && opensslMinor >= 5);
-
+  // 3. OpenSSL version strings do not prove provider availability or a negotiated PQC group.
   assets.push({
     id: 'runtime-openssl-tls',
-    name: `Host TLS Transport Stack (OpenSSL ${runtime.opensslVersion})`,
-    system: `Node.js ${runtime.nodeVersion} (${runtime.platform})`,
-    algorithm: opensslSupportsNativeMlKem ? 'TLS 1.3 + X25519MLKEM768' : 'TLS 1.3 (X25519 / ECDHE-P256)',
-    keySize: 256,
-    primitiveType: opensslSupportsNativeMlKem ? 'PQC Hybrid' : 'Asymmetric',
-    quantumRisk: opensslSupportsNativeMlKem ? 'COMPLIANT' : 'HIGH',
-    shelfLifeYears: 5,
-    migrationTimeMonths: opensslSupportsNativeMlKem ? 0 : 6,
-    recommendedPQC: 'OpenSSL 3.5+ ML-KEM Provider or Reverse Proxy Hybrid TLS',
-    notes: opensslSupportsNativeMlKem
-      ? `OpenSSL ${opensslMajMin} natively supports FIPS 203 ML-KEM hybrid groups.`
-      : `Detected OpenSSL ${runtime.opensslVersion} (${runtime.cipherCount} ciphers). Classical ECDHE/X25519 TLS handshakes require OpenSSL 3.5+ or an edge PQC TLS terminator.`,
+    name: 'Host TLS Transport Stack (OpenSSL ' + runtime.opensslVersion + ')',
+    system: 'Node.js ' + runtime.nodeVersion + ' (' + runtime.platform + ')',
+    algorithm: 'TLS capabilities pending provider and live-handshake verification',
+    keySize: 0,
+    primitiveType: 'Asymmetric',
+    quantumRisk: 'HIGH',
+    shelfLifeYears: 0,
+    migrationTimeMonths: 0,
+    recommendedPQC: 'Verify provider capability and negotiated X25519MLKEM768 group against a controlled endpoint',
+    notes: 'OpenSSL version alone does not prove ML-KEM provider availability, Node.js linkage, enabled groups, or successful hybrid negotiation. No PQC capability is inferred here.',
     source: 'runtime',
     discoveredAt: now,
   });
