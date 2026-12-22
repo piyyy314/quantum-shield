@@ -291,7 +291,7 @@ export async function collectWorkspaceFiles(dir: string, rootDir: string, acc: s
     entries = await fs.readdir(dir, { withFileTypes: true });
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
-    throw new Error(\`Workspace scan incomplete: cannot read directory \${path.relative(rootDir, dir) || '.'}: \${detail}\`);
+    throw new Error('Workspace scan incomplete: cannot read directory ' + (path.relative(rootDir, dir) || '.') + ': ' + detail);
   }
 
   for (const entry of entries) {
