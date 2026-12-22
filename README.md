@@ -92,7 +92,8 @@ Review `.env` variables prior to startup:
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `PORT` | `3000` | HTTP server listening port |
-| `NODE_ENV` | `development` | `development` mounts Vite middleware; `production` serves `dist/` |\n| `HOST` | `127.0.0.1` | Bind address. Loopback is the safe default; expose the API only behind an authenticated gateway with restrictive egress controls. |
+| `NODE_ENV` | `development` | `development` mounts Vite middleware; `production` serves `dist/` |
+| `HOST` | `127.0.0.1` | Bind address. Loopback is the safe default; expose the API only behind an authenticated gateway with restrictive egress controls. |
 | `ALLOW_PRIVATE_TLS_SCAN` | `false` | Set to `true` only in isolated internal audits. Never enable on a publicly reachable unauthenticated API. |
 
 ### 4.3 Running Development & Production Builds
