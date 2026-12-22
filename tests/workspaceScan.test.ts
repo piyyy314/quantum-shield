@@ -20,8 +20,8 @@ describe('workspace inventory scan completeness', () => {
     await writeFile(path.join(root, 'tests', 'security.test.ts'), 'it("security", () => {});');
 
     const files = await collectWorkspaceFiles(root, root);
-    expect(files.map((file) => path.relative(root, file).replace(/\\\\/g, '/'))).toContain('src/engine/pqc.ts');
-    expect(files.map((file) => path.relative(root, file).replace(/\\\\/g, '/'))).toContain('tests/security.test.ts');
+    expect(files.map((file) => path.relative(root, file).replace(/\\/g, '/'))).toContain('src/engine/pqc.ts');
+    expect(files.map((file) => path.relative(root, file).replace(/\\/g, '/'))).toContain('tests/security.test.ts');
   });
 
   it('does not follow symlinks outside the workspace root', async () => {
