@@ -5,7 +5,10 @@ import { createServer as createViteServer } from 'vite';
 import { createApp } from './server/app.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST = '0.0.0.0';
+// The API includes active outbound TLS probes and mutable in-memory inventory.
+// Bind to loopback by default; network exposure must be an explicit deployment decision
+// behind an authenticated gateway and network egress controls.
+const HOST = process.env.HOST?.trim() || '127.0.0.1';
 const isProd = process.env.NODE_ENV === 'production';
 
 async function startServer() {
