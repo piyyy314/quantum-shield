@@ -25,29 +25,97 @@ const execFileAsync = promisify(execFile);
 
 const HOSTNAME_REGEX = /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/;
 
+const IPV4_NON_GLOBAL_CIDRS = [
+  '0.0.0.0/8',
+  '10.0.0.0/8',
+  '100.64.0.0/10',
+  '127.0.0.0/8',
+  '169.254.0.0/16',
+  '172.16.0.0/12',
+  '192.0.0.0/24',
+  '192.0.2.0/24',
+  '192.88.99.0/24',
+  '192.168.0.0/16',
+  '198.18.0.0/15',
+  '198.51.100.0/24',
+  '203.0.113.0/24',
+  '224.0.0.0/4',
+  '240.0.0.0/4',
+] as const;
+
+const IPV6_NON_GLOBAL_CIDRS = [
+  ['2001::', 23],
+  ['2001:db8::', 32],
+  ['2001:2::', 48],
+  ['2001:10::', 28],
+  ['2001:20::', 28],
+  ['2002::', 16],
+  ['3fff::', 20],
+] as const;
+
+function ipv4ToNumber(ip: string): number | null {
+  if (!net.isIPv4(ip)) return null;
+  return ip.split('.').reduce((value, octet) => ((value << 8) | Number(octet)) >>> 0, 0);
+}
+
+function ipv4InCidr(ip: string, cidr: string): boolean {
+  const [network, prefixText] = cidr.split('/');
+  const addressNumber = ipv4ToNumber(ip);
+  const networkNumber = ipv4ToNumber(network);
+  const prefix = Number(prefixText);
+  if (addressNumber === null || networkNumber === null || !Number.isInteger(prefix)) return false;
+  const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+  return ((addressNumber & mask) >>> 0) === ((networkNumber & mask) >>> 0);
+}
+
+function ipv6ToBigInt(ip: string): bigint | null {
+  if (!net.isIPv6(ip) || ip.includes('%')) return null;
+  let address = ip.toLowerCase();
+
+  if (address.includes('.')) {
+    const lastColon = address.lastIndexOf(':');
+    const ipv4Part = address.slice(lastColon + 1);
+    const ipv4Number = ipv4ToNumber(ipv4Part);
+    if (ipv4Number === null) return null;
+    const high = ((ipv4Number >>> 16) & 0xffff).toString(16);
+    const low = (ipv4Number & 0xffff).toString(16);
+    address = address.slice(0, lastColon + 1) + high + ':' + low;
+  }
+
+  const halves = address.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const zeroCount = 8 - left.length - right.length;
+  if ((halves.length === 1 && zeroCount !== 0) || (halves.length === 2 && zeroCount < 1)) return null;
+  const groups = [...left, ...Array(Math.max(0, zeroCount)).fill('0'), ...right];
+  if (groups.length !== 8 || groups.some((group) => !/^[0-9a-f]{1,4}$/.test(group))) return null;
+
+  return groups.reduce((value, group) => (value << 16n) | BigInt(parseInt(group, 16)), 0n);
+}
+
+function ipv6InCidr(ip: string, network: string, prefix: number): boolean {
+  const address = ipv6ToBigInt(ip);
+  const base = ipv6ToBigInt(network);
+  if (address === null || base === null || prefix < 0 || prefix > 128) return false;
+  const shift = BigInt(128 - prefix);
+  return (address >> shift) === (base >> shift);
+}
+
 export function isPrivateOrReservedIp(ip: string): boolean {
   if (net.isIPv4(ip)) {
-    const parts = ip.split('.').map(Number);
-    const [a, b] = parts;
-    if (a === 10) return true;
-    if (a === 127) return true;
-    if (a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    if (a >= 224) return true;
-    return false;
+    return IPV4_NON_GLOBAL_CIDRS.some((cidr) => ipv4InCidr(ip, cidr));
   }
 
   if (net.isIPv6(ip)) {
-    const lower = ip.toLowerCase();
-    if (lower === '::1' || lower === '::') return true;
-    if (lower.startsWith('fe80:') || lower.startsWith('fc') || lower.startsWith('fd')) return true;
-    if (lower.startsWith('::ffff:')) {
-      return isPrivateOrReservedIp(lower.slice(7));
-    }
-    return false;
+    const address = ipv6ToBigInt(ip);
+    if (address === null) return true;
+
+    // Only globally allocated unicast space (2000::/3) is eligible for probing.
+    if ((address >> 125n) !== 1n) return true;
+    return IPV6_NON_GLOBAL_CIDRS.some(([network, prefix]) =>
+      ipv6InCidr(ip, network, prefix)
+    );
   }
 
   return true;
